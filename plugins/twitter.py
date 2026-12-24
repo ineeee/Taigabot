@@ -4,30 +4,40 @@ from datetime import datetime, timedelta, UTC
 from util import hook
 from utilities.request import get_json
 
-TWITTER_SCRAPER_API = "https://tweet-reader.onrender.com"
+FXTWITTER_API = "https://api.fxtwitter.com"
 TWEET_RE = (r"https?://(twitter|x).com/([-_a-zA-Z0-9]+)/status/(\d+)", re.I)
 PROFILE_RE = (r"https?://(twitter|x).com/([-_a-zA-Z0-9]+)(?=$|/[^s])", re.I)
 CHAR_LIMIT = 340
 
 
+def fx_get(path):
+    """Fetch from the fxtwitter api. Returns (data, None) or (None, error)."""
+    try:
+        data = get_json(FXTWITTER_API + path)
+    except Exception as e:
+        print(f"fxtwitter error: {e}")
+        return None, "api error"
+
+    if data.get("code") != 200:
+        return None, data.get("message", "api error").lower().replace("_", " ")
+
+    return data, None
+
+
 def get_tweet(id):
-    data = get_json(TWITTER_SCRAPER_API + "/get_tweet/" + id)
+    data, error = fx_get("/i/status/" + id)
+    if error:
+        return error
 
-    if data["status"] != "success":
-        return "api error"
+    tweet = data["tweet"]
+    user_handle = tweet["author"]["screen_name"]
+    user_name = tweet["author"]["name"]
+    text = (tweet.get("text") or "").replace("\n", "  ")
+    likes = tweet.get("likes") or 0
+    retweets = tweet.get("retweets") or 0
 
-    user_handle = data["user"]["screen_name"]
-    user_name = data["user"]["name"]
-    text = data.get("text", "").replace("\n", "  ")
-    date_str = data["created_at"]
-
-    # Parsing the tweet date
-    tweet_date = datetime.strptime(date_str, "%a %b %d %H:%M:%S +0000 %Y").replace(
-        tzinfo=UTC
-    )
-    now = datetime.now(UTC)
-    print(now)
-    delta = now - tweet_date
+    tweet_date = datetime.fromtimestamp(tweet["created_timestamp"], UTC)
+    delta = datetime.now(UTC) - tweet_date
 
     if delta > timedelta(weeks=1):
         formatted_date = tweet_date.strftime("%Y-%m-%d")
@@ -42,10 +52,10 @@ def get_tweet(id):
         else:
             formatted_date = f"{minutes}m ago"
 
-    if data["favorite_count"] == 0 and data["retweet_count"] == 0:
+    if likes == 0 and retweets == 0:
         stats = f"{formatted_date}"
     else:
-        stats = f"{formatted_date}, ❤ {data['favorite_count']:,}, ↻ {data['retweet_count']:,}"
+        stats = f"{formatted_date}, ❤ {likes:,}, ↻ {retweets:,}"
 
     if len(text) > CHAR_LIMIT:
         text = text[:CHAR_LIMIT] + "..."
@@ -54,14 +64,14 @@ def get_tweet(id):
 
 
 def get_profile(id):
-    data = get_json(TWITTER_SCRAPER_API + "/get_user/" + id)
+    data, error = fx_get("/" + id.strip().lstrip("@"))
+    if error:
+        return error
 
-    if data["status"] != "success":
-        return "api error"
-
-    user_handle = data["screen_name"]
-    user_name = data["name"]
-    desc = data.get("description", "").replace("\n", "  ")
+    user = data["user"]
+    user_handle = user["screen_name"]
+    user_name = user["name"]
+    desc = (user.get("description") or "").replace("\n", "  ")
 
     if len(desc) > CHAR_LIMIT:
         desc = desc[:CHAR_LIMIT] + "..."
