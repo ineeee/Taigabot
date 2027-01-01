@@ -210,9 +210,6 @@ def quote(inp, nick, chan, db, notice, reply, bot):
 
     if add:
         quoted_nick, msg = add.groups()
-        if msg.endswith('-ye'):
-            notice('Quote added.')
-            return
         notice(add_quote(db, chan, quoted_nick, nick, msg))
         return
     elif retrieve:
